@@ -1,11 +1,13 @@
 from .config import list_brands, load_profile
 from .nomi import nome_file
 from .parser import split_front_matter
+from .tabelle import converti_tabelle
 
 
 def convert(md_text, brand_id, model_id, fmt, nome_base=None):
     """Ritorna (bytes, nome_file, mimetype). Il nome e' <nome del markdown>_<data di release>."""
     prof = load_profile(brand_id, model_id)
+    md_text = converti_tabelle(md_text.replace("\r\n", "\n"))
     meta = split_front_matter(md_text)[0]
     if fmt == "pdf":
         from .pdf import build_pdf

@@ -340,7 +340,7 @@ class _Builder:
                     self.runs(par, runs, size=self.body_pt * 0.92)
                     if zebra:
                         _shade(cell._tc.get_or_add_tcPr(), self.c["sfondo_chiaro"])
-        if b["header"]:
+        if any(b["header"]):  # tabelle senza intestazione: nessuna riga colorata vuota
             add_row(b["header"], header=True)
         for k, r in enumerate(b["rows"]):
             add_row(r, zebra=(k % 2 == 1))

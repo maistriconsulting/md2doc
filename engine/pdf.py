@@ -161,6 +161,9 @@ def build_pdf(md_text, prof):
     if not fm.get("title"):
         raw = re.sub(r"^\s*#\s+.+\n?", "", raw, count=1)
     body_html = md.render(raw)
+    body_html = re.sub(r"<thead>\s*<tr>\s*(?:<th[^>]*></th>\s*)+</tr>\s*</thead>\s*", "", body_html)
+    # il simbolo dell'euro non va a capo staccato dalla cifra
+    body_html = re.sub(r"€ (?=\d)", "€\u00a0", body_html)
     body_html, toc = _slugify_headings(body_html)
 
     logo_uri = prof["logo_path"].as_uri() if prof["logo_path"] else ""

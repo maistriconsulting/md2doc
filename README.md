@@ -40,6 +40,10 @@ python cli.py --elenco     # list brands and templates
 
 On Mac, `./mac/crea-app.sh` creates a double-click app in `~/Applications`.
 
+## Tables
+
+Pipe tables are the recommended format. Pandoc **simple** and **multiline** tables (dash rules, for example from a Word to Markdown conversion) are also read, with or without a header row, in both PDF and Word. The column line needs at least two dash groups, and the table needs a blank line before it. Grid tables (`+---+`) are not supported. Cell text is not rewritten (`--` stays `--`), and fenced code blocks are left alone. See [README.it.md](README.it.md#tabelle) for examples.
+
 ## Example
 
 [`esempi/prova.md`](esempi/prova.md) is a sample Markdown file with every supported element. [`esempi/prova.pdf`](esempi/prova.pdf) is the result with the fictitious example brand and generic logo (template "proposta": cover page, table of contents, letterhead, page numbers). Regenerate it with:

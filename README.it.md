@@ -17,6 +17,12 @@ Alla prima esecuzione installa le librerie (serve Python 3.10 o superiore). Su M
 
 Da terminale: `python cli.py file.md --marchio mio-marchio --modello documento --formato pdf` (con `--elenco` mostra marchi e modelli).
 
+## Se non trovi il programma
+
+- Il progetto si chiama **md2doc**, l'applicazione e il titolo della pagina **MD in documento**: su Mac, con Spotlight, si cerca con il secondo nome (se hai creato l'icona).
+- Quando e' avviato risponde su `http://127.0.0.1:5055`.
+- Per sapere da quale cartella gira (Mac o Linux): `lsof -a -p "$(lsof -tiTCP:5055 -sTCP:LISTEN)" -d cwd`
+
 ## Test
 
 ```
@@ -52,6 +58,33 @@ Dentro `brand.yaml`:
 - `marchio`: nome, ragione sociale, indirizzo, P.IVA, C.F., REA (il footer si compone da qui, oppure scrivi `footer:` a mano)
 - `colori`, `font`, `logo`, `logo_altezza_mm`
 - `modelli`: uno o piu' modelli per marchio. Ogni modello puo' attivare la copertina, cambiare margini e dimensione del testo per PDF e Word, e perfino sovrascrivere colori e font del marchio.
+
+## Tabelle
+
+Il formato consigliato e' quello con le barre. I due punti nella seconda riga decidono l'allineamento:
+
+```
+| Voce       | Descrizione           |  Importo |
+|:-----------|:----------------------|---------:|
+| Consulenza | Giornata in azienda   | € 500,00 |
+```
+
+Sono lette anche le tabelle "a trattini" di Pandoc, quelle che si ottengono per esempio convertendo un documento Word in markdown:
+
+```
+  Voce                      Importo
+  ------------ --------------------
+  Consulenza               € 500,00
+```
+
+- Sono gestite le tabelle semplici e quelle multiriga (testo di una cella su piu' righe, righe separate da una riga vuota), con o senza intestazione.
+- La riga di trattini che definisce le colonne deve avere almeno due gruppi separati da spazi. La tabella deve essere preceduta da una riga vuota.
+- L'allineamento segue la posizione dell'intestazione rispetto ai trattini.
+- La conversione avviene prima dell'impaginazione, quindi vale per PDF e Word. Il file originale non viene modificato. I blocchi di codice non vengono toccati.
+- **Non** sono gestite le tabelle a griglia (`+---+`). Un blocco che non corrisponde a una tabella completa resta com'e'.
+- Il testo delle celle non viene riscritto: per esempio `--` resta `--` (Pandoc lo mostrerebbe come trattino lungo).
+
+La larghezza delle colonne nel PDF e' calcolata in base al contenuto: le proporzioni dei trattini non contano. Se la tabella e' stretta, conviene togliere le colonne con lo stesso valore su tutte le righe.
 
 ## Intestazione opzionale nel markdown
 

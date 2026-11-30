@@ -9,11 +9,18 @@ Applicativo locale, senza intelligenza artificiale, che converte file markdown i
 - Documenti in markdown, non PDF o Word, quando si tratta di documentazione.
 - Dire le cose come stanno, anche se scomode. Meno teoria, piu' sostanza.
 
+## Dove si trova e come si usa
+- Nome del progetto: md2doc. Nome dell'applicazione e della pagina: "MD in documento".
+- Web: `http://127.0.0.1:5055` (avvio con `./avvia.sh` o con l'app creata da `mac/crea-app.sh`). Registro: `~/Library/Logs/md2doc.log`.
+- Terminale: `.venv/bin/python cli.py file.md --marchio <id> --modello <id> --formato pdf --out <cartella>`; `--elenco` mostra marchi e modelli. Su Mac, se WeasyPrint non trova Pango: `export DYLD_FALLBACK_LIBRARY_PATH=/opt/homebrew/lib`.
+- Dopo una modifica al codice il programma web va riavviato.
+
 ## Architettura
 - `app.py`: interfaccia web locale (Flask, solo 127.0.0.1:5055). Rotte: `/`, `/api/brands`, `/api/convert`, `/api/brand...` (gestione marchi).
 - `cli.py`: stesso motore da terminale.
 - `engine/config.py`: legge `templates/<marchio>/brand.yaml`, unisce marchio e modello, compone il footer dai dati societari.
 - `engine/parser.py`: markdown-it-py in blocchi (usato da DOCX). Front matter YAML opzionale.
+- `engine/tabelle.py`: converte le tabelle a trattini di Pandoc (semplici e multiriga) in tabelle con le barre. Chiamato in `convert()` prima di PDF e Word. Griglia (`+---+`) non gestita. Test in `tests/test_tabelle.py`; regole per l'utente in README.it.md, sezione "Tabelle".
 - `engine/pdf.py`: markdown in HTML con CSS `@page`, poi WeasyPrint. Copertina e indice opzionali. Fetcher delle risorse limitato a data:, https: e cartella del marchio.
 - `engine/docx_.py`: python-docx, con riordino degli elementi XML secondo lo schema OOXML (Word e' rigido).
 - `templates/<marchio>/brand.yaml` + `logo.png`: ogni marchio ha piu' modelli. Si gestiscono dalla scheda "Marchi e modelli" dell'app o copiando una cartella.
