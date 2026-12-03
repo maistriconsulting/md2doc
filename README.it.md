@@ -77,6 +77,14 @@ Dentro `brand.yaml`:
   ---
   ```
 
+  `capitoli_nuova_pagina: true` (sempre dentro `tipografia`) fa iniziare ogni titolo di primo livello su una pagina nuova.
+
+## Note, indice e salti pagina
+
+- **Note a pie' di pagina**, come in Pandoc e GitHub: `testo[^1]` nel testo e `[^1]: testo della nota` su una riga a parte (le righe successive rientrate di 4 spazi continuano la nota). Le note sono numerate da 1 nell'ordine in cui compaiono, qualunque sia l'etichetta usata. Nel PDF vanno in fondo alla pagina, nel Word diventano note di Word.
+- **Indice**: una riga con solo `[TOC]` mette li' l'indice dei titoli di primo e secondo livello, su una pagina a parte, con i numeri di pagina. Il titolo si cambia con `indice_titolo: Sommario` nell'intestazione. Nel Word e' un campo indice di Word: si compila all'apertura, rispondendo Si' alla richiesta di aggiornare i campi.
+- **Salto pagina**: una riga con solo `\newpage`.
+
 ## Tabelle
 
 Il formato consigliato e' quello con le barre. I due punti nella seconda riga decidono l'allineamento:

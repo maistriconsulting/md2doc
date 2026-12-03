@@ -31,6 +31,7 @@ DEFAULT_MODEL = {
                    "giustificato": False,
                    "titoli_pt": None,         # [h1, h2, h3] in punti; None = proporzioni standard
                    "interlinea_word": 1.25,
+                   "capitoli_nuova_pagina": False,  # True: ogni titolo di primo livello su pagina nuova
                    "frontespizio": False,     # True: frontespizio di tesi al posto del blocco titolo
                    "frontespizio_logo_mm": 97.5},  # larghezza del logo sul frontespizio
 }

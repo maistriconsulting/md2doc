@@ -9,7 +9,13 @@ from docx.oxml.ns import qn
 from docx.shared import Mm, Pt, RGBColor
 
 from .config import footer_text
-from .parser import parse_markdown, runs_text
+from .parser import parse_markdown, runs_text, md_instance, inline_runs
+from .note import estrai_note, SEGNAPOSTO
+from docx.opc.constants import CONTENT_TYPE as CT, RELATIONSHIP_TYPE as RT
+from docx.opc.packuri import PackURI
+from docx.opc.part import XmlPart
+from docx.oxml import parse_xml
+from docx.text.paragraph import Paragraph
 from .pdf import data_it, _slug, dati_frontespizio
 
 
@@ -139,6 +145,18 @@ def _fix_order(root):
                     el.append(k)
 
 
+def _prima_di_compat(settings, el):
+    """settings.xml ha un ordine fisso: updateFields e footnotePr stanno prima di compat."""
+    dopo = [qn(f"w:{n}") for n in ("hdrShapeDefaults", "footnotePr", "endnotePr", "compat", "docVars", "rsids")]
+    if el.tag == qn("w:footnotePr"):
+        dopo = dopo[2:]
+    for c in settings:
+        if c.tag in dopo:
+            c.addprevious(el)
+            return
+    settings.append(el)
+
+
 class _Builder:
     def __init__(self, prof):
         self.p = prof
@@ -150,6 +168,9 @@ class _Builder:
         tp = self.tip["titoli_pt"] or (18, 14, 12)
         self.h_pt = {1: tp[0], 2: tp[1], 3: tp[2], 4: self.body_pt}
         self.doc = Document()
+        self.note, self.meta = [], {}
+        self._note_xml = None       # parte word/footnotes.xml, creata alla prima nota
+        self._pb = False            # True: il prossimo paragrafo comincia su pagina nuova
         self._setup()
 
     def _setup(self):
@@ -177,6 +198,8 @@ class _Builder:
             s.paragraph_format.space_before = Pt(before)
             s.paragraph_format.space_after = Pt(after)
             s.paragraph_format.keep_with_next = True
+            if name == "Heading 1" and self.tip["capitoli_nuova_pagina"]:
+                s.paragraph_format.page_break_before = True
         for name in ("List Bullet", "List Bullet 2", "List Bullet 3"):
             _set_font(st[name], f["testo"], self.body_pt, color=c["testo"])
             st[name].paragraph_format.space_after = Pt(2)
@@ -214,9 +237,77 @@ class _Builder:
         _field(fp2, "NUMPAGES", f["testo"], 7.5, c["tenue"])
 
     # --- inline ---
+    # --- note a pie' di pagina ---
+    def _parte_note(self):
+        if self._note_xml is None:
+            w = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
+            sep = ('<w:footnote w:type="{t}" w:id="{i}"><w:p><w:pPr><w:spacing w:after="0" w:line="240" '
+                   'w:lineRule="auto"/></w:pPr><w:r><w:{e}/></w:r></w:p></w:footnote>')
+            xml = (f'<w:footnotes xmlns:w="{w}">'
+                   + sep.format(t="separator", i=-1, e="separator")
+                   + sep.format(t="continuationSeparator", i=0, e="continuationSeparator")
+                   + '</w:footnotes>')
+            part = XmlPart(PackURI("/word/footnotes.xml"), CT.WML_FOOTNOTES, parse_xml(xml),
+                           self.doc.part.package)
+            self.doc.part.relate_to(part, RT.FOOTNOTES)
+            self._note_xml = part.element
+            # come fa Word: i due separatori dichiarati nelle impostazioni
+            fpr = OxmlElement("w:footnotePr")
+            for i in ("-1", "0"):
+                e = OxmlElement("w:footnote")
+                e.set(qn("w:id"), i)
+                fpr.append(e)
+            _prima_di_compat(self.doc.settings.element, fpr)
+        return self._note_xml
+
+    def _nota(self, par, n, size):
+        """Richiamo nel testo e testo della nota n (numerata da Word)."""
+        root = self._parte_note()
+        fid = str(n)
+        if root.find(f'{qn("w:footnote")}[@{qn("w:id")}="{fid}"]') is None:
+            fn = OxmlElement("w:footnote")
+            fn.set(qn("w:id"), fid)
+            root.append(fn)
+            p_el = OxmlElement("w:p")
+            fn.append(p_el)
+            fp = Paragraph(p_el, par._parent)
+            pf = fp.paragraph_format
+            pf.space_before, pf.space_after, pf.line_spacing = Pt(0), Pt(2), 1.0
+            pf.alignment = WD_ALIGN_PARAGRAPH.JUSTIFY if self.tip["giustificato"] else WD_ALIGN_PARAGRAPH.LEFT
+            nsize = max(self.body_pt - 2, 7)
+            r = fp.add_run()
+            _set_font(r, self.f["testo"], nsize, color=self.c["testo"])
+            r.font.superscript = True
+            r._r.append(OxmlElement("w:footnoteRef"))
+            r = fp.add_run(" ")
+            _set_font(r, self.f["testo"], nsize, color=self.c["testo"])
+            toks = md_instance().parseInline(self.note[n - 1])
+            for x in inline_runs(toks[0]) if toks else []:
+                rr = fp.add_run(x["text"])
+                _set_font(rr, self.f["monospazio"] if x["code"] else self.f["testo"], nsize,
+                          bold=x["bold"] or None, italic=x["italic"] or None, color=self.c["testo"])
+        run = par.add_run()
+        _set_font(run, self.f["testo"], size, color=self.c["testo"])
+        run.font.superscript = True
+        ref = OxmlElement("w:footnoteReference")
+        ref.set(qn("w:id"), fid)
+        run._r.append(ref)
+
     def runs(self, par, runs, size=None, color=None, italic_all=False):
         size = size or self.body_pt
+        if self.note and any(SEGNAPOSTO.search(r["text"]) for r in runs):
+            spezzati = []
+            for r in runs:
+                for k, pezzo in enumerate(SEGNAPOSTO.split(r["text"])):
+                    if k % 2:
+                        spezzati.append(dict(r, nota=int(pezzo), text=""))
+                    elif pezzo:
+                        spezzati.append(dict(r, text=pezzo))
+            runs = spezzati
         for r in runs:
+            if r.get("nota"):
+                self._nota(par, r["nota"], size)
+                continue
             txt = r["text"]
             if r["href"]:
                 _add_link(par, txt, r["href"], self.f["testo"], size, self.c["secondario"], r["bold"], r["italic"])
@@ -231,12 +322,62 @@ class _Builder:
                 _shade(run._r.get_or_add_rPr(), self.c["sfondo_chiaro"])
 
     # --- blocchi ---
+    def _salto(self, p):
+        if self._pb:
+            p.paragraph_format.page_break_before = True
+            self._pb = False
+
+    def sommario(self):
+        """Campo TOC di Word (titoli di livello 1 e 2); Word chiede di aggiornarlo all'apertura."""
+        titolo = str(self.meta.get("indice_titolo") or "Indice")
+        p = self.doc.add_paragraph()
+        p.paragraph_format.page_break_before = True
+        p.paragraph_format.space_after = Pt(12)
+        p.alignment = WD_ALIGN_PARAGRAPH.LEFT
+        self._pb = False
+        r = p.add_run(titolo)
+        _set_font(r, self.f["titoli"], self.h_pt[1], bold=True, color=self.c["primario"])
+        p = self.doc.add_paragraph()
+        p.alignment = WD_ALIGN_PARAGRAPH.LEFT
+
+        def fld(kind):
+            r = p.add_run()
+            e = OxmlElement("w:fldChar")
+            e.set(qn("w:fldCharType"), kind)
+            if kind == "begin":
+                e.set(qn("w:dirty"), "true")
+            r._r.append(e)
+        fld("begin")
+        r = p.add_run()
+        it = OxmlElement("w:instrText")
+        it.set(qn("xml:space"), "preserve")
+        it.text = ' TOC \\o "1-2" \\h \\z \\u '
+        r._r.append(it)
+        fld("separate")
+        r = p.add_run("Il sommario si compila aprendo il file in Word: rispondere Si' alla richiesta "
+                      "di aggiornare i campi (oppure tasto destro qui, Aggiorna campo).")
+        _set_font(r, self.f["testo"], self.body_pt, italic=True, color=self.c["tenue"])
+        fld("end")
+        upd = OxmlElement("w:updateFields")
+        upd.set(qn("w:val"), "true")
+        _prima_di_compat(self.doc.settings.element, upd)
+        self._pb = True
+
     def blocks(self, blocks, level=0, in_quote=False):
         for b in blocks:
             t = b["type"]
+            if t == "paragraph" and level == 0 and not in_quote:
+                testo = runs_text(b["runs"]).strip()
+                if testo == "[TOC]":
+                    self.sommario()
+                    continue
+                if testo == "\\newpage":
+                    self._pb = True
+                    continue
             if t == "heading":
                 lvl = min(b["level"], 4)
                 p = self.doc.add_paragraph(style=f"Heading {lvl}")
+                self._salto(p)
                 self.runs(p, b["runs"], size=self.h_pt[lvl],
                           color=self.c["primario"] if lvl < 4 else self.c["secondario"])
                 for r in p.runs:
@@ -246,6 +387,7 @@ class _Builder:
                         r.font.italic = True
             elif t == "paragraph":
                 p = self.doc.add_paragraph()
+                self._salto(p)
                 if in_quote:
                     self._quote_fmt(p)
                 self.runs(p, b["runs"], color=self.c["tenue"] if in_quote else None)
@@ -487,7 +629,7 @@ class _Builder:
     def finish(self):
         sec = self.doc.sections[-1]
         for root in (self.doc.element, sec.header._element, sec.footer._element,
-                     self.doc.styles.element):
+                     self.doc.styles.element) + ((self._note_xml,) if self._note_xml is not None else ()):
             _fix_order(root)
         buf = io.BytesIO()
         self.doc.save(buf)
@@ -495,8 +637,10 @@ class _Builder:
 
 
 def build_docx(md_text, prof):
+    md_text, note = estrai_note(md_text)
     meta, blocks, _ = parse_markdown(md_text)
     b = _Builder(prof)
+    b.note, b.meta = note, meta
     b.title_block(meta)
     b.blocks(blocks)
     return b.finish(), _slug(str(meta.get("title", "documento")))

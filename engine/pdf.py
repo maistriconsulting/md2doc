@@ -9,6 +9,7 @@ from weasyprint import HTML, URLFetcher
 
 from .config import footer_text
 from .parser import md_instance, split_front_matter, parse_markdown, runs_text
+from .note import estrai_note, togli_segnaposto, SEGNAPOSTO
 
 MESI = ["gennaio", "febbraio", "marzo", "aprile", "maggio", "giugno", "luglio",
         "agosto", "settembre", "ottobre", "novembre", "dicembre"]
@@ -70,6 +71,16 @@ def _css(prof):
         " h1 { border-bottom: 0; padding-bottom: 0; } h3 { font-style: italic; }"
         " h4 { text-transform: none; letter-spacing: 0; font-style: italic; }"
         " .titleblock .kind { letter-spacing: .05em; }")
+    capitoli = "body > h1 { break-before: page; margin-top: 0; }" if tip["capitoli_nuova_pagina"] else ""
+    note_css = f"""
+@page {{ @footnote {{ border-top: 0.5pt solid {c['tenue']}; padding-top: 1.5mm; margin-top: 3mm; max-height: 60%; }} }}
+.nota {{ float: footnote; font-size: {max(m['corpo_pt'] - 2, 7)}pt; line-height: 1.2; font-weight: normal;
+        font-style: normal; color: {c['testo']}; text-indent: 0; margin-bottom: 1mm;
+        text-align: {'justify' if tip['giustificato'] else 'left'}; }}
+.nota::footnote-call {{ content: counter(footnote); vertical-align: super; font-size: 65%; line-height: 0; }}
+.nota::footnote-marker {{ content: counter(footnote) ". "; }}
+.salto {{ break-after: page; height: 0; }}
+"""
     giust = ("p, li, blockquote, td { text-align: justify; hyphens: auto; }"
              " td, th { hyphens: manual; }") if tip["giustificato"] else ""
     lw = tip["frontespizio_logo_mm"]
@@ -159,6 +170,9 @@ img {{ max-width: 100%; }}
 .cover .foot {{ position: absolute; top: 235mm; left: 0; right: 0; font-size: 8pt; color: {c['tenue']};
                 border-top: 0.5pt solid {c['secondario']}; padding-top: 3mm; }}
 .toc {{ break-after: page; }}
+.toc.qui {{ break-before: page; }}
+.toc a::after {{ content: leader('.') target-counter(attr(href), page); }}
+.toc li.l1 {{ font-weight: bold; }}
 .toc h2 {{ margin-top: 0; }}
 .toc ol {{ list-style: none; padding: 0; }}
 .toc li {{ margin: .35em 0; }}
@@ -167,6 +181,8 @@ img {{ max-width: 100%; }}
 {titoli}
 {sobrio}
 {giust}
+{capitoli}
+{note_css}
 {fronte}
 """
 
@@ -190,7 +206,7 @@ def _slugify_headings(html_body):
         n[0] += 1
         lvl, attrs, inner = mo.group(1), mo.group(2), mo.group(3)
         hid = f"h{n[0]}"
-        toc.append((int(lvl), re.sub(r"<[^>]+>", "", inner), hid))
+        toc.append((int(lvl), togli_segnaposto(re.sub(r"<[^>]+>", "", inner)), hid))
         return f'<h{lvl} id="{hid}"{attrs}>{inner}</h{lvl}>'
     out = re.sub(r"<h([1-3])([^>]*)>(.*?)</h\1>", repl, html_body, flags=re.S)
     return out, toc
@@ -239,7 +255,15 @@ def _frontespizio_html(meta, prof, logo_uri):
             f'<div class="riga r2"></div>{anno}</section>')
 
 
+def _toc_html(toc, meta, qui=False):
+    titolo = html.escape(str(meta.get("indice_titolo") or "Indice"))
+    items = "".join(f'<li class="l{2 if l > 1 else 1}"><a href="#{i}">{html.escape(t)}</a></li>'
+                    for l, t, i in toc if l <= 2)
+    return f'<section class="toc{" qui" if qui else ""}"><h2>{titolo}</h2><ol>{items}</ol></section>'
+
+
 def build_pdf(md_text, prof):
+    md_text, note = estrai_note(md_text)
     meta, blocks, body = parse_markdown(md_text)
     model = prof["modello"]
     brand = prof["marchio"]
@@ -253,6 +277,14 @@ def build_pdf(md_text, prof):
     # il simbolo dell'euro non va a capo staccato dalla cifra
     body_html = re.sub(r"€ (?=\d)", "€\u00a0", body_html)
     body_html, toc = _slugify_headings(body_html)
+    # [TOC] su una riga da sola: l'indice va li' invece che dopo la copertina
+    toc_qui = "<p>[TOC]</p>" in body_html
+    if toc_qui:
+        body_html = body_html.replace("<p>[TOC]</p>", _toc_html(toc, meta, qui=True), 1)
+    body_html = body_html.replace("<p>\\newpage</p>", '<div class="salto"></div>')
+    if note:
+        body_html = SEGNAPOSTO.sub(
+            lambda mo: f'<span class="nota">{md.renderInline(note[int(mo.group(1)) - 1])}</span>', body_html)
 
     logo_uri = prof["logo_path"].as_uri() if prof["logo_path"] else ""
     logo_tag = f'<img src="{logo_uri}">' if logo_uri else f'<b>{html.escape(brand.get("nome", ""))}</b>'
@@ -268,20 +300,16 @@ def build_pdf(md_text, prof):
 
     if model["tipografia"]["frontespizio"]:
         parts.append(_frontespizio_html(meta, prof, logo_uri))
-        if toc and meta.get("indice", True):
-            items = "".join(f'<li class="l{2 if l > 1 else 1}"><a href="#{i}">{html.escape(t)}</a></li>'
-                            for l, t, i in toc if l <= 2)
-            parts.append(f'<section class="toc"><h2>Indice</h2><ol>{items}</ol></section>')
+        if toc and not toc_qui and meta.get("indice", True):
+            parts.append(_toc_html(toc, meta))
     elif model["copertina"]:
         parts.append(
             f'<section class="cover"><div class="band"></div><div class="inner">{logo_tag.replace("<img", "<img class=logo")}'
             f'<div class="kind">{kind}</div><h1>{title}</h1><div class="sub">{sub}</div>'
             f'<div class="meta">{_meta_line(meta, prof).replace("</span><span>", "<br>").replace("<span>", "").replace("</span>", "")}</div>'
             f'<div class="foot">{footer}</div></div></section>')
-        if toc and meta.get("indice", True):
-            items = "".join(f'<li class="l{2 if l > 1 else 1}"><a href="#{i}">{html.escape(t)}</a></li>'
-                            for l, t, i in toc if l <= 2)
-            parts.append(f'<section class="toc"><h2>Indice</h2><ol>{items}</ol></section>')
+        if toc and not toc_qui and meta.get("indice", True):
+            parts.append(_toc_html(toc, meta))
     else:
         parts.append(f'<div class="titleblock"><div class="kind">{kind}</div><h1 class="doc">{title}</h1>'
                      f'{f"<div class=sub>{sub}</div>" if sub else ""}<div class="meta">{_meta_line(meta, prof)}</div></div>')
