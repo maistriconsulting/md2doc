@@ -9,7 +9,7 @@ from docx.oxml.ns import qn
 from docx.shared import Mm, Pt, RGBColor
 
 from .config import footer_text
-from .parser import parse_markdown, runs_text, md_instance, inline_runs
+from .parser import parse_markdown, runs_text, md_instance, inline_runs, pulisci_titoli
 from .note import estrai_note, SEGNAPOSTO
 from docx.opc.constants import CONTENT_TYPE as CT, RELATIONSHIP_TYPE as RT
 from docx.opc.packuri import PackURI
@@ -171,6 +171,7 @@ class _Builder:
         self.note, self.meta = [], {}
         self._note_xml = None       # parte word/footnotes.xml, creata alla prima nota
         self._pb = False            # True: il prossimo paragrafo comincia su pagina nuova
+        self._contenuto = False     # True: la sezione corrente contiene gia' qualcosa
         self._setup()
 
     def _setup(self):
@@ -331,7 +332,8 @@ class _Builder:
         """Campo TOC di Word (titoli di livello 1 e 2); Word chiede di aggiornarlo all'apertura."""
         titolo = str(self.meta.get("indice_titolo") or "Indice")
         p = self.doc.add_paragraph()
-        p.paragraph_format.page_break_before = True
+        # subito dopo il frontespizio la pagina e' gia' nuova: un altro salto la lascerebbe bianca
+        p.paragraph_format.page_break_before = self._contenuto or self._pb
         p.paragraph_format.space_after = Pt(12)
         p.alignment = WD_ALIGN_PARAGRAPH.LEFT
         self._pb = False
@@ -358,6 +360,7 @@ class _Builder:
                       "di aggiornare i campi (oppure tasto destro qui, Aggiorna campo).")
         _set_font(r, self.f["testo"], self.body_pt, italic=True, color=self.c["tenue"])
         fld("end")
+        self._contenuto = True
         upd = OxmlElement("w:updateFields")
         upd.set(qn("w:val"), "true")
         _prima_di_compat(self.doc.settings.element, upd)
@@ -376,8 +379,15 @@ class _Builder:
                     continue
             if t == "heading":
                 lvl = min(b["level"], 4)
+                nuova_sezione = (lvl == 1 and level == 0 and self.tip["note_per_capitolo"] and self._contenuto)
+                if nuova_sezione:
+                    # ogni capitolo e' una sezione: le note ripartono da 1 (numRestart in finish)
+                    self.doc.add_section(WD_SECTION.NEW_PAGE)
+                    self._pb = False
                 p = self.doc.add_paragraph(style=f"Heading {lvl}")
                 self._salto(p)
+                if nuova_sezione:
+                    p.paragraph_format.page_break_before = False   # il salto lo fa gia' la sezione
                 self.runs(p, b["runs"], size=self.h_pt[lvl],
                           color=self.c["primario"] if lvl < 4 else self.c["secondario"])
                 for r in p.runs:
@@ -402,6 +412,8 @@ class _Builder:
                 _border(p._p.get_or_add_pPr(), "bottom", self.c["secondario"], sz=6, space=1)
             elif t == "table":
                 self.table(b)
+            if level == 0:
+                self._contenuto = True
 
     def _quote_fmt(self, p):
         pf = p.paragraph_format
@@ -584,6 +596,7 @@ class _Builder:
             dst.insert(0, ref)
         fs.top_margin, fs.bottom_margin, fs.left_margin, fs.right_margin = Mm(LOGO_TOP), Mm(10), Mm(SX), Mm(DX)
         fs.header_distance = fs.footer_distance = Mm(5)
+        self._contenuto = False
 
     # --- titolo / copertina ---
     def title_block(self, meta):
@@ -626,7 +639,30 @@ class _Builder:
         if cover:
             self.doc.add_paragraph().add_run().add_break(WD_BREAK.PAGE)
 
+    def _sezioni_capitoli(self):
+        """Piede di pagina sulla prima sezione del testo (le successive lo ereditano) e note
+        numerate da 1 in ogni sezione."""
+        secs = list(self.doc.sections)
+        primo = 1 if self.tip["frontespizio"] and len(secs) > 1 else 0
+        tipi = (qn("w:headerReference"), qn("w:footerReference"))
+        refs = {}
+        for s in secs:
+            for e in [e for e in s._sectPr if e.tag in tipi]:
+                refs.setdefault((e.tag, e.get(qn("w:type"))), e)
+                s._sectPr.remove(e)
+        for e in reversed(list(refs.values())):
+            secs[primo]._sectPr.insert(0, e)
+        for s in secs:
+            fpr = OxmlElement("w:footnotePr")
+            nr = OxmlElement("w:numRestart")
+            nr.set(qn("w:val"), "eachSect")
+            fpr.append(nr)
+            dopo = [c for c in s._sectPr if c.tag not in tipi]
+            (dopo[0].addprevious(fpr) if dopo else s._sectPr.append(fpr))
+
     def finish(self):
+        if self.tip["note_per_capitolo"] and len(self.doc.sections) > 1:
+            self._sezioni_capitoli()
         sec = self.doc.sections[-1]
         for root in (self.doc.element, sec.header._element, sec.footer._element,
                      self.doc.styles.element) + ((self._note_xml,) if self._note_xml is not None else ()):
@@ -637,10 +673,16 @@ class _Builder:
 
 
 def build_docx(md_text, prof):
-    md_text, note = estrai_note(md_text)
+    md_text, note = estrai_note(pulisci_titoli(md_text))
     meta, blocks, _ = parse_markdown(md_text)
     b = _Builder(prof)
     b.note, b.meta = note, meta
     b.title_block(meta)
+    # come nel PDF: senza [TOC] l'indice va dopo il frontespizio o la copertina
+    ha_toc = any(x["type"] == "paragraph" and runs_text(x["runs"]).strip() == "[TOC]" for x in blocks)
+    if (not ha_toc and meta.get("indice", True)
+            and (prof["modello"]["tipografia"]["frontespizio"] or prof["modello"]["copertina"])
+            and any(x["type"] == "heading" and x["level"] <= 2 for x in blocks)):
+        b.sommario()
     b.blocks(blocks)
     return b.finish(), _slug(str(meta.get("title", "documento")))

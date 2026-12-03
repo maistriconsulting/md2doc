@@ -8,8 +8,8 @@ from urllib.parse import unquote, urlparse
 from weasyprint import HTML, URLFetcher
 
 from .config import footer_text
-from .parser import md_instance, split_front_matter, parse_markdown, runs_text
-from .note import estrai_note, togli_segnaposto, SEGNAPOSTO
+from .parser import md_instance, split_front_matter, parse_markdown, runs_text, pulisci_titoli
+from .note import estrai_note, togli_segnaposto, SEGNAPOSTO, numera
 
 MESI = ["gennaio", "febbraio", "marzo", "aprile", "maggio", "giugno", "luglio",
         "agosto", "settembre", "ottobre", "novembre", "dicembre"]
@@ -77,8 +77,8 @@ def _css(prof):
 .nota {{ float: footnote; font-size: {max(m['corpo_pt'] - 2, 7)}pt; line-height: 1.2; font-weight: normal;
         font-style: normal; color: {c['testo']}; text-indent: 0; margin-bottom: 1mm;
         text-align: {'justify' if tip['giustificato'] else 'left'}; }}
-.nota::footnote-call {{ content: counter(footnote); vertical-align: super; font-size: 65%; line-height: 0; }}
-.nota::footnote-marker {{ content: counter(footnote) ". "; }}
+.nota::footnote-call {{ content: attr(data-n); vertical-align: super; font-size: 65%; line-height: 0; }}
+.nota::footnote-marker {{ content: attr(data-n) ". "; }}
 .salto {{ break-after: page; height: 0; }}
 """
     giust = ("p, li, blockquote, td { text-align: justify; hyphens: auto; }"
@@ -263,7 +263,7 @@ def _toc_html(toc, meta, qui=False):
 
 
 def build_pdf(md_text, prof):
-    md_text, note = estrai_note(md_text)
+    md_text, note = estrai_note(pulisci_titoli(md_text))
     meta, blocks, body = parse_markdown(md_text)
     model = prof["modello"]
     brand = prof["marchio"]
@@ -276,6 +276,7 @@ def build_pdf(md_text, prof):
     body_html = re.sub(r"<thead>\s*<tr>\s*(?:<th[^>]*></th>\s*)+</tr>\s*</thead>\s*", "", body_html)
     # il simbolo dell'euro non va a capo staccato dalla cifra
     body_html = re.sub(r"€ (?=\d)", "€\u00a0", body_html)
+    body_html = re.sub(r"<h([1-6])>\s*</h\1>\s*", "", body_html)     # titoli vuoti
     body_html, toc = _slugify_headings(body_html)
     # [TOC] su una riga da sola: l'indice va li' invece che dopo la copertina
     toc_qui = "<p>[TOC]</p>" in body_html
@@ -283,8 +284,12 @@ def build_pdf(md_text, prof):
         body_html = body_html.replace("<p>[TOC]</p>", _toc_html(toc, meta, qui=True), 1)
     body_html = body_html.replace("<p>\\newpage</p>", '<div class="salto"></div>')
     if note:
+        eventi = [("h1", None) if mo.group(0).startswith("<h1") else ("nota", int(mo.group(1)))
+                  for mo in re.finditer(r"<h1[\s>]|" + SEGNAPOSTO.pattern, body_html)]
+        num = numera(eventi, model["tipografia"]["note_per_capitolo"])
         body_html = SEGNAPOSTO.sub(
-            lambda mo: f'<span class="nota">{md.renderInline(note[int(mo.group(1)) - 1])}</span>', body_html)
+            lambda mo: f'<span class="nota" data-n="{num[int(mo.group(1))]}">'
+                       f'{md.renderInline(note[int(mo.group(1)) - 1])}</span>', body_html)
 
     logo_uri = prof["logo_path"].as_uri() if prof["logo_path"] else ""
     logo_tag = f'<img src="{logo_uri}">' if logo_uri else f'<b>{html.escape(brand.get("nome", ""))}</b>'

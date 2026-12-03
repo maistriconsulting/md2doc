@@ -21,3 +21,8 @@ def test_codice_non_toccato():
 
 def test_senza_note():
     assert estrai_note("Solo testo.") == ("Solo testo.", [])
+
+
+def test_richiamo_seguito_dai_due_punti():
+    testo, note = estrai_note("*Titolo*[^1]: segue il testo.\n\n[^1]: Nota.\n")
+    assert note == ["Nota."] and "[^1]" not in testo

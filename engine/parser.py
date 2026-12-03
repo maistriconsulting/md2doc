@@ -18,6 +18,15 @@ def split_front_matter(text):
     return meta, text[m.end():]
 
 
+# {#id} o {.classe} in fondo a un titolo: attributi di Pandoc (li aggiunge l'esportazione
+# di Google Docs). markdown-it non li conosce e li stamperebbe nel titolo.
+_ATTR_TITOLO = re.compile(r"^(#{1,6}[ \t].*?)[ \t]*\{[#.][^{}]*\}[ \t]*$", re.M)
+
+
+def pulisci_titoli(md_text):
+    return _ATTR_TITOLO.sub(r"\1", md_text)
+
+
 def md_instance():
     # html=False: l'HTML grezzo nel markdown viene mostrato come testo, mai eseguito
     return MarkdownIt("commonmark", {"html": False}).enable("table").enable("strikethrough")
@@ -84,8 +93,9 @@ def parse_blocks(tokens):
         t = tokens[i]
         ty = t.type
         if ty == "heading_open":
-            blocks.append(dict(type="heading", level=int(t.tag[1]),
-                               runs=inline_runs(tokens[i + 1])))
+            runs = inline_runs(tokens[i + 1])
+            if runs_text(runs).strip():         # un titolo vuoto ("# ") non produce nulla
+                blocks.append(dict(type="heading", level=int(t.tag[1]), runs=runs))
             i = _close_index(tokens, i) + 1
         elif ty == "paragraph_open":
             blocks.append(dict(type="paragraph", runs=inline_runs(tokens[i + 1])))

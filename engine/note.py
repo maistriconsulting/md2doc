@@ -17,7 +17,8 @@ APRI, CHIUDI = "", ""
 SEGNAPOSTO = re.compile(APRI + r"(\d+)" + CHIUDI)
 
 _DEF = re.compile(r"^\[\^([^\]\s]+)\]:[ \t]*(.*)$")
-_RICHIAMO = re.compile(r"\[\^([^\]\s]+)\](?!:)")
+# le definizioni sono gia' tolte quando si cercano i richiami: "testo[^1]: altro" e' un richiamo
+_RICHIAMO = re.compile(r"\[\^([^\]\s]+)\]")
 
 
 def estrai_note(md_text):
@@ -68,3 +69,17 @@ def estrai_note(md_text):
 
 def togli_segnaposto(s):
     return SEGNAPOSTO.sub("", s)
+
+
+def numera(eventi, per_capitolo):
+    """eventi: sequenza di ("h1", None) e ("nota", n) nell'ordine del documento.
+    Ritorna {n: numero da mostrare}; con per_capitolo la numerazione riparte da 1 a ogni h1."""
+    out, k = {}, 0
+    for tipo, n in eventi:
+        if tipo == "h1":
+            if per_capitolo:
+                k = 0
+        else:
+            k += 1
+            out[n] = k
+    return out
