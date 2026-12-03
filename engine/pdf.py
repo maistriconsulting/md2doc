@@ -66,11 +66,33 @@ def _css(prof):
         titoli = (f"h1 {{ font-size: {tp[0]}pt; }} h2 {{ font-size: {tp[1]}pt; }} h3 {{ font-size: {tp[2]}pt; }}"
                   f" .titleblock h1.doc {{ font-size: {tp[0] + 4}pt; }}")
     sobrio = "" if tip["intestazione"] else (
-        "h1 { border-bottom: 0; padding-bottom: 0; } h3 { font-style: italic; }"
+        "body { margin: 0; }"   # senza, il margine predefinito di 8px si somma a quelli della pagina
+        " h1 { border-bottom: 0; padding-bottom: 0; } h3 { font-style: italic; }"
         " h4 { text-transform: none; letter-spacing: 0; font-style: italic; }"
         " .titleblock .kind { letter-spacing: .05em; }")
     giust = ("p, li, blockquote, td { text-align: justify; hyphens: auto; }"
              " td, th { hyphens: manual; }") if tip["giustificato"] else ""
+    lw = tip["frontespizio_logo_mm"]
+    fronte = "" if not tip["frontespizio"] else f"""
+@page fronte {{ margin: 0; @top-left {{ content: none; }} @bottom-left {{ content: none; }}
+  @bottom-right {{ content: none; }} @bottom-center {{ content: none; }} }}
+body {{ margin: 0; }}
+.fronte {{ page: fronte; break-after: page; height: 297mm; position: relative; text-align: center;
+          font: bold 14pt/1.15 '{f['titoli']}', 'Times New Roman', serif; color: {c['testo']}; }}
+.fronte > * {{ position: absolute; left: 0; right: 0; }}
+.fronte .logo {{ top: 7mm; left: {(210 - lw) / 2}mm; width: {lw}mm; }}
+.fronte .riga {{ left: 27mm; right: 23mm; border-top: 0.75pt solid {c['testo']}; }}
+.fronte .r1 {{ top: 42.8mm; }} .fronte .r2 {{ top: 249.1mm; }}
+.fronte .corso {{ top: 61.0mm; }}
+.fronte .tipo {{ top: 86.8mm; }}
+.fronte .titolo {{ top: 103.6mm; left: 25mm; right: 25mm; font-size: 16pt; line-height: 7.6mm; }}
+.fronte .col {{ top: 159.6mm; text-align: left; line-height: 8.7mm; }}
+.fronte .sx {{ left: 29mm; right: auto; width: 95mm; }}
+.fronte .dx {{ left: 135mm; right: 10mm; }}
+.fronte .dx .nome {{ margin-top: 4.9mm; }}
+.fronte .dx .cor {{ margin-top: 6mm; }}
+.fronte .anno {{ top: 257.7mm; }}
+"""
     return f"""
 @page {{
   size: {m['dimensione']};
@@ -145,6 +167,7 @@ img {{ max-width: 100%; }}
 {titoli}
 {sobrio}
 {giust}
+{fronte}
 """
 
 
@@ -171,6 +194,49 @@ def _slugify_headings(html_body):
         return f'<h{lvl} id="{hid}"{attrs}>{inner}</h{lvl}>'
     out = re.sub(r"<h([1-3])([^>]*)>(.*?)</h\1>", repl, html_body, flags=re.S)
     return out, toc
+
+
+def dati_frontespizio(meta):
+    """Campi del frontespizio di tesi, presi dall'intestazione del markdown."""
+    g = lambda k, d="": str(meta.get(k) or d).strip()
+    titolo = [r for r in g("title", "Titolo della tesi").split("\n") if r.strip()]
+    sub = g("subtitle") or g("sottotitolo")
+    if sub:
+        titolo.append(sub)
+    return {
+        "corso": g("corso"),
+        "tipo": g("doc_type") or g("tipo") or "TESI DI LAUREA",
+        "titolo": titolo,
+        "laureando_etichetta": g("laureando_etichetta", "LAUREANDO"),
+        "laureando": g("laureando") or g("autore") or g("author"),
+        "relatore_etichetta": g("relatore_etichetta", "RELATORE"),
+        "relatore_titolo": g("relatore_titolo"),
+        "relatore": g("relatore"),
+        "correlatore_etichetta": g("correlatore_etichetta", "CORRELATORE"),
+        "correlatore": g("correlatore"),
+        "anno": g("anno_accademico"),
+    }
+
+
+def _frontespizio_html(meta, prof, logo_uri):
+    d = {k: (html.escape(v) if isinstance(v, str) else [html.escape(x) for x in v])
+         for k, v in dati_frontespizio(meta).items()}
+    logo = f'<img class="logo" src="{logo_uri}">' if logo_uri else ""
+    sx = (f'<div class="et">{d["laureando_etichetta"]}</div><div>{d["laureando"]}</div>') if d["laureando"] else ""
+    dx = ""
+    if d["relatore"]:
+        dx = f'<div class="et">{d["relatore_etichetta"]}</div>'
+        dx += f'<div>{d["relatore_titolo"]}</div><div class="nome">{d["relatore"]}</div>' if d["relatore_titolo"] \
+            else f'<div>{d["relatore"]}</div>'
+    if d["correlatore"]:
+        dx += f'<div class="et cor">{d["correlatore_etichetta"]}</div><div>{d["correlatore"]}</div>'
+    anno = (f'<div class="anno">ANNO ACCADEMICO<u>{"&nbsp;" * 7}{d["anno"]}{"&nbsp;" * 9}</u></div>'
+            if d["anno"] else "")
+    corso = f'<div class="corso">{d["corso"]}</div>' if d["corso"] else ""
+    return (f'<section class="fronte">{logo}<div class="riga r1"></div>{corso}'
+            f'<div class="tipo">{d["tipo"]}</div><div class="titolo">{"<br>".join(d["titolo"])}</div>'
+            f'<div class="col sx">{sx}</div><div class="col dx">{dx}</div>'
+            f'<div class="riga r2"></div>{anno}</section>')
 
 
 def build_pdf(md_text, prof):
@@ -200,7 +266,13 @@ def build_pdf(md_text, prof):
         parts = [f'<div id="hdr">{logo_tag}<div class="brand">{html.escape(brand.get("nome", ""))}</div></div>',
                  f'<div id="ftr">{footer}</div>']
 
-    if model["copertina"]:
+    if model["tipografia"]["frontespizio"]:
+        parts.append(_frontespizio_html(meta, prof, logo_uri))
+        if toc and meta.get("indice", True):
+            items = "".join(f'<li class="l{2 if l > 1 else 1}"><a href="#{i}">{html.escape(t)}</a></li>'
+                            for l, t, i in toc if l <= 2)
+            parts.append(f'<section class="toc"><h2>Indice</h2><ol>{items}</ol></section>')
+    elif model["copertina"]:
         parts.append(
             f'<section class="cover"><div class="band"></div><div class="inner">{logo_tag.replace("<img", "<img class=logo")}'
             f'<div class="kind">{kind}</div><h1>{title}</h1><div class="sub">{sub}</div>'

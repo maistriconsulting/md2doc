@@ -30,7 +30,9 @@ DEFAULT_MODEL = {
     "tipografia": {"intestazione": True,      # False: niente logo, righe e dati societari
                    "giustificato": False,
                    "titoli_pt": None,         # [h1, h2, h3] in punti; None = proporzioni standard
-                   "interlinea_word": 1.25},
+                   "interlinea_word": 1.25,
+                   "frontespizio": False,     # True: frontespizio di tesi al posto del blocco titolo
+                   "frontespizio_logo_mm": 97.5},  # larghezza del logo sul frontespizio
 }
 
 

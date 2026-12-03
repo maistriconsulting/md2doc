@@ -59,6 +59,23 @@ Dentro `brand.yaml`:
 - `colori`, `font`, `logo`, `logo_altezza_mm`
 - `modelli`: uno o piu' modelli per marchio. Ogni modello puo' attivare la copertina, cambiare margini e dimensione del testo per PDF e Word, e perfino sovrascrivere colori e font del marchio.
 - `tipografia` (facoltativa, dentro un modello, vale per PDF e Word): `intestazione: false` toglie logo, righe e dati societari e lascia solo il numero di pagina in basso al centro, con i margini esatti indicati; `giustificato: true` giustifica il testo; `titoli_pt: [16, 14, 12]` fissa la dimensione dei titoli di primo, secondo e terzo livello; `interlinea_word` imposta l'interlinea del file Word (1.5 = "1,5 righe"). Senza questa sezione l'aspetto resta quello di sempre. Si imposta a mano nel file: la scheda dell'applicazione la conserva ma non la mostra.
+  Con `frontespizio: true` la prima pagina diventa un frontespizio di tesi (logo, corso, tipo, titolo, laureando e relatore su due colonne, anno accademico), senza numero di pagina; `frontespizio_logo_mm` ne fissa la larghezza del logo (predefinito 97.5). I dati vengono dall'intestazione del markdown:
+
+  ```yaml
+  ---
+  title: "Titolo della tesi:\nseconda riga del titolo"   # \n va a capo
+  corso: CORSO DI STUDI MAGISTRALE in PSICOLOGIA
+  tipo: TESI DI LAUREA                                  # predefinito
+  laureando_etichetta: LAUREANDA                        # predefinito LAUREANDO
+  laureando: Nome Cognome
+  relatore_etichetta: RELATRICE                         # predefinito RELATORE
+  relatore_titolo: Chiar.ma Prof.ssa
+  relatore: Nome Cognome
+  correlatore: Nome Cognome                             # facoltativo
+  anno_accademico: 2025/2026
+  indice: true                                          # indice dopo il frontespizio (solo PDF)
+  ---
+  ```
 
 ## Tabelle
 

@@ -2,6 +2,7 @@
 import io
 from docx import Document
 from docx.enum.table import WD_TABLE_ALIGNMENT
+from docx.enum.section import WD_SECTION
 from docx.enum.text import WD_ALIGN_PARAGRAPH, WD_BREAK
 from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
@@ -9,7 +10,7 @@ from docx.shared import Mm, Pt, RGBColor
 
 from .config import footer_text
 from .parser import parse_markdown, runs_text
-from .pdf import data_it, _slug
+from .pdf import data_it, _slug, dati_frontespizio
 
 
 def _rgb(h):
@@ -362,9 +363,92 @@ class _Builder:
             add_row(r, zebra=(k % 2 == 1))
         self.doc.add_paragraph().paragraph_format.space_after = Pt(2)
 
+    # --- frontespizio di tesi ---
+    def frontespizio(self, meta):
+        """Stesse posizioni del PDF (misurate sul frontespizio Unicusano), in una sezione propria
+        con margini stretti e senza numero di pagina; il resto del documento resta com'e'."""
+        d, c, f = dati_frontespizio(meta), self.c, self.f
+        doc = self.doc
+        LOGO_TOP, SX, DX = 7, 27, 23              # mm
+        cur = [LOGO_TOP]
+
+        def par(cap_mm, size, text="", align=WD_ALIGN_PARAGRAPH.CENTER, container=None, underline=None):
+            # interlinea singola: con Times il bordo alto delle maiuscole sta 0,229 em sotto l'inizio della riga
+            em = size * 25.4 / 72
+            top = cap_mm - 0.229 * em
+            p = (container or doc).add_paragraph()
+            pf = p.paragraph_format
+            pf.space_before, pf.space_after = Mm(max(top - cur[0], 0)), Pt(0)
+            pf.line_spacing, pf.alignment, pf.keep_with_next = 1.0, align, False
+            if text:
+                r = p.add_run(text)
+                _set_font(r, f["titoli"], size, bold=True, color=c["testo"])
+            if underline:
+                r = p.add_run(underline)
+                _set_font(r, f["titoli"], size, bold=True, color=c["testo"])
+                r.font.underline = True
+            cur[0] = top + 1.107 * em
+            return p
+
+        def riga(y):
+            p = doc.add_paragraph()
+            pf = p.paragraph_format
+            pf.space_before, pf.space_after, pf.line_spacing = Mm(max(y - cur[0], 0)), Pt(0), Pt(1)
+            _border(p._p.get_or_add_pPr(), "top", c["testo"], sz=6, space=0)
+            cur[0] = y + 0.35
+
+        p = doc.add_paragraph()
+        p.alignment = WD_ALIGN_PARAGRAPH.CENTER
+        p.paragraph_format.space_after, p.paragraph_format.line_spacing = Pt(0), 1.0
+        lw = self.tip["frontespizio_logo_mm"]
+        if self.p["logo_path"]:
+            pic = p.add_run().add_picture(str(self.p["logo_path"]), width=Mm(lw))
+            cur[0] = LOGO_TOP + pic.height / 36000 + 1
+        riga(42.8)
+        if d["corso"]:
+            par(62.1, 14, d["corso"])
+        par(87.9, 14, d["tipo"])
+        for i, line in enumerate(d["titolo"]):
+            par(105.3 + 7.6 * i, 16, line)
+
+        # due colonne con una tabulazione: laureando a sinistra (29 mm), relatore a destra (135 mm)
+        sx = [d["laureando_etichetta"], d["laureando"]] if d["laureando"] else []
+        dx = []
+        if d["relatore"]:
+            dx = [d["relatore_etichetta"]] + ([d["relatore_titolo"], "", d["relatore"]]
+                                              if d["relatore_titolo"] else [d["relatore"]])
+        if d["correlatore"]:
+            dx += ["", d["correlatore_etichetta"], d["correlatore"]]
+        y = 162.2
+        for k in range(max(len(sx), len(dx))):
+            a = sx[k] if k < len(sx) else ""
+            b = dx[k] if k < len(dx) else ""
+            if a or b:
+                q = par(y, 14, f"{a}\t{b}", WD_ALIGN_PARAGRAPH.LEFT)
+                q.paragraph_format.left_indent = Mm(2)
+                q.paragraph_format.tab_stops.add_tab_stop(Mm(135 - SX))
+            y += 8.7 if (a or b) else 4.9
+        riga(249.1)
+        if d["anno"]:
+            par(258.8, 14, "ANNO ACCADEMICO", underline="\u00a0" * 7 + d["anno"] + "\u00a0" * 9)
+
+        doc.add_section(WD_SECTION.NEW_PAGE)
+        fs = doc.sections[0]
+        # python-docx lascia intestazione e piede sulla sezione copiata (il frontespizio):
+        # si spostano sulla sezione del testo, cosi' il frontespizio resta senza numero
+        dst = doc.sections[-1]._sectPr
+        for ref in [e for e in fs._sectPr if e.tag in (qn("w:headerReference"), qn("w:footerReference"))]:
+            fs._sectPr.remove(ref)
+            dst.insert(0, ref)
+        fs.top_margin, fs.bottom_margin, fs.left_margin, fs.right_margin = Mm(LOGO_TOP), Mm(10), Mm(SX), Mm(DX)
+        fs.header_distance = fs.footer_distance = Mm(5)
+
     # --- titolo / copertina ---
     def title_block(self, meta):
         c, f = self.c, self.f
+        if self.tip["frontespizio"]:
+            self.frontespizio(meta)
+            return
         title = str(meta.get("title", "Documento"))
         sub = str(meta.get("subtitle") or meta.get("sottotitolo") or "")
         kind = str(meta.get("doc_type") or meta.get("tipo") or "")
@@ -401,7 +485,7 @@ class _Builder:
             self.doc.add_paragraph().add_run().add_break(WD_BREAK.PAGE)
 
     def finish(self):
-        sec = self.doc.sections[0]
+        sec = self.doc.sections[-1]
         for root in (self.doc.element, sec.header._element, sec.footer._element,
                      self.doc.styles.element):
             _fix_order(root)
