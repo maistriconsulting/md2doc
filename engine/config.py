@@ -33,6 +33,13 @@ DEFAULT_MODEL = {
                    "interlinea_word": 1.25,
                    "capitoli_nuova_pagina": False,  # True: ogni titolo di primo livello su pagina nuova
                    "note_per_capitolo": False,  # True: le note ripartono da 1 a ogni titolo di primo livello
+                   "rientro_prima_riga_mm": 0,    # rientro della prima riga dei paragrafi del testo
+                   "sottotitoli_corsivo": True,   # titoli di 3o e 4o livello in corsivo (senza intestazione)
+                   "note_pt": None,               # corpo delle note; None = testo meno 2 pt
+                   "note_rientro_mm": 0,          # rientro della prima riga delle note
+                   "corsivo_sezioni": [],         # titoli di 1o livello il cui testo va in corsivo (es. Prefazione)
+                   "frontespizio_font": None,     # None = font dei titoli
+                   "frontespizio_grassetto": True,
                    "frontespizio": False,     # True: frontespizio di tesi al posto del blocco titolo
                    "frontespizio_logo_mm": 97.5},  # larghezza del logo sul frontespizio
 }

@@ -66,22 +66,30 @@ def _css(prof):
     if tp:
         titoli = (f"h1 {{ font-size: {tp[0]}pt; }} h2 {{ font-size: {tp[1]}pt; }} h3 {{ font-size: {tp[2]}pt; }}"
                   f" .titleblock h1.doc {{ font-size: {tp[0] + 4}pt; }}")
+        if len(tp) > 3:
+            titoli += f" h4 {{ font-size: {tp[3]}pt; color: {c['primario']}; }}"
+    nota_pt = tip["note_pt"] or max(m["corpo_pt"] - 2, 7)
+    rientro = (f"body > p {{ text-indent: {tip['rientro_prima_riga_mm']}mm; }}"
+               if tip["rientro_prima_riga_mm"] else "")
     sobrio = "" if tip["intestazione"] else (
         "body { margin: 0; }"   # senza, il margine predefinito di 8px si somma a quelli della pagina
-        " h1 { border-bottom: 0; padding-bottom: 0; } h3 { font-style: italic; }"
-        " h4 { text-transform: none; letter-spacing: 0; font-style: italic; }"
-        " .titleblock .kind { letter-spacing: .05em; }")
+        " h1 { border-bottom: 0; padding-bottom: 0; }"
+        " h4 { text-transform: none; letter-spacing: 0; }"
+        + (" h3, h4 { font-style: italic; }" if tip["sottotitoli_corsivo"] else "")
+        + " .titleblock .kind { letter-spacing: .05em; }")
     capitoli = "body > h1 { break-before: page; margin-top: 0; }" if tip["capitoli_nuova_pagina"] else ""
     note_css = f"""
 @page {{ @footnote {{ border-top: 0.5pt solid {c['tenue']}; padding-top: 1.5mm; margin-top: 3mm; max-height: 60%; }} }}
-.nota {{ float: footnote; font-size: {max(m['corpo_pt'] - 2, 7)}pt; line-height: 1.2; font-weight: normal;
-        font-style: normal; color: {c['testo']}; text-indent: 0; margin-bottom: 1mm;
+.nota {{ float: footnote; font-size: {nota_pt}pt; line-height: 1.15; font-weight: normal;
+        font-style: normal; color: {c['testo']}; text-indent: {tip['note_rientro_mm']}mm; margin-bottom: 1mm;
+        font-family: '{f['testo']}', sans-serif;
         text-align: {'justify' if tip['giustificato'] else 'left'}; }}
 .nota::footnote-call {{ content: attr(data-n); vertical-align: super; font-size: 65%; line-height: 0; }}
 .nota::footnote-marker {{ content: attr(data-n) ". "; }}
 .salto {{ break-after: page; height: 0; }}
 """
-    giust = ("p, li, blockquote, td { text-align: justify; hyphens: auto; }"
+    # trattino di sillabazione: quello predefinito (U+2010) manca in Arial e arriverebbe da un altro font
+    giust = ("p, li, blockquote, td { text-align: justify; hyphens: auto; hyphenate-character: '-'; }"
              " td, th { hyphens: manual; }") if tip["giustificato"] else ""
     lw = tip["frontespizio_logo_mm"]
     fronte = "" if not tip["frontespizio"] else f"""
@@ -89,7 +97,7 @@ def _css(prof):
   @bottom-right {{ content: none; }} @bottom-center {{ content: none; }} }}
 body {{ margin: 0; }}
 .fronte {{ page: fronte; break-after: page; height: 297mm; position: relative; text-align: center;
-          font: bold 14pt/1.15 '{f['titoli']}', 'Times New Roman', serif; color: {c['testo']}; }}
+          font: {'bold' if tip['frontespizio_grassetto'] else 'normal'} 14pt/1.15 '{tip['frontespizio_font'] or f['titoli']}', 'Times New Roman', serif; color: {c['testo']}; }}
 .fronte > * {{ position: absolute; left: 0; right: 0; }}
 .fronte .logo {{ top: 7mm; left: {(210 - lw) / 2}mm; width: {lw}mm; }}
 .fronte .riga {{ left: 27mm; right: 23mm; border-top: 0.75pt solid {c['testo']}; }}
@@ -183,6 +191,8 @@ img {{ max-width: 100%; }}
 {giust}
 {capitoli}
 {note_css}
+{rientro}
+.corsivo {{ font-style: italic; }}
 {fronte}
 """
 
@@ -255,6 +265,19 @@ def _frontespizio_html(meta, prof, logo_uri):
             f'<div class="riga r2"></div>{anno}</section>')
 
 
+def _sezioni_in_corsivo(body_html, titoli):
+    """Il testo sotto i titoli di primo livello indicati (es. Prefazione) va in corsivo."""
+    cercati = {str(x).strip().lower() for x in titoli or []}
+    if not cercati:
+        return body_html
+    pezzi = re.split(r"(?=<h1[\s>])", body_html)
+    for k, pz in enumerate(pezzi):
+        m = re.match(r"<h1[^>]*>(.*?)</h1>", pz, re.S)
+        if m and re.sub(r"<[^>]+>", "", m.group(1)).strip().lower() in cercati:
+            pezzi[k] = re.sub(r"<p>", '<p class="corsivo">', pz)
+    return "".join(pezzi)
+
+
 def _toc_html(toc, meta, qui=False):
     titolo = html.escape(str(meta.get("indice_titolo") or "Indice"))
     items = "".join(f'<li class="l{2 if l > 1 else 1}"><a href="#{i}">{html.escape(t)}</a></li>'
@@ -278,6 +301,7 @@ def build_pdf(md_text, prof):
     body_html = re.sub(r"€ (?=\d)", "€\u00a0", body_html)
     body_html = re.sub(r"<h([1-6])>\s*</h\1>\s*", "", body_html)     # titoli vuoti
     body_html, toc = _slugify_headings(body_html)
+    body_html = _sezioni_in_corsivo(body_html, model["tipografia"]["corsivo_sezioni"])
     # [TOC] su una riga da sola: l'indice va li' invece che dopo la copertina
     toc_qui = "<p>[TOC]</p>" in body_html
     if toc_qui:

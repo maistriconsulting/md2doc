@@ -78,6 +78,7 @@ Dentro `brand.yaml`:
   ```
 
   `capitoli_nuova_pagina: true` (sempre dentro `tipografia`) fa iniziare ogni titolo di primo livello su una pagina nuova.
+  Altre chiavi di `tipografia`: `rientro_prima_riga_mm` (rientro dei paragrafi del testo), `sottotitoli_corsivo` (titoli di 3o e 4o livello in corsivo, predefinito si'), `note_pt` e `note_rientro_mm` (corpo e rientro delle note), `corsivo_sezioni: [Prefazione]` (testo in corsivo sotto quei titoli di primo livello), `frontespizio_font` e `frontespizio_grassetto`. `titoli_pt` accetta anche un quarto valore per i titoli di quarto livello.
   `note_per_capitolo: true` fa ripartire da 1 le note a ogni titolo di primo livello (nel Word ogni capitolo diventa una sezione, con la numerazione delle note che riparte a ogni sezione).
 
 ## Note, indice e salti pagina

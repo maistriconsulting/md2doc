@@ -166,7 +166,8 @@ class _Builder:
         self.body_pt = self.m["corpo_pt"]
         self.tip = prof["modello"]["tipografia"]
         tp = self.tip["titoli_pt"] or (18, 14, 12)
-        self.h_pt = {1: tp[0], 2: tp[1], 3: tp[2], 4: self.body_pt}
+        self.h_pt = {1: tp[0], 2: tp[1], 3: tp[2], 4: tp[3] if len(tp) > 3 else self.body_pt}
+        self._corsivo = False       # True: siamo sotto un titolo elencato in corsivo_sezioni
         self.doc = Document()
         self.note, self.meta = [], {}
         self._note_xml = None       # parte word/footnotes.xml, creata alla prima nota
@@ -192,7 +193,7 @@ class _Builder:
         if self.tip["giustificato"]:
             st["Normal"].paragraph_format.alignment = WD_ALIGN_PARAGRAPH.JUSTIFY
         for name, size, before, after in (("Heading 1", self.h_pt[1], 16, 6), ("Heading 2", self.h_pt[2], 14, 4),
-                                          ("Heading 3", self.h_pt[3], 12, 3), ("Heading 4", self.body_pt, 10, 2)):
+                                          ("Heading 3", self.h_pt[3], 12, 3), ("Heading 4", self.h_pt[4], 10, 2)):
             s = st[name]
             _set_font(s, f["titoli"], size, bold=True, color=c["primario"] if name != "Heading 4" else c["secondario"])
             s.paragraph_format.alignment = WD_ALIGN_PARAGRAPH.LEFT
@@ -274,8 +275,10 @@ class _Builder:
             fp = Paragraph(p_el, par._parent)
             pf = fp.paragraph_format
             pf.space_before, pf.space_after, pf.line_spacing = Pt(0), Pt(2), 1.0
+            if self.tip["note_rientro_mm"]:
+                pf.first_line_indent = Mm(self.tip["note_rientro_mm"])
             pf.alignment = WD_ALIGN_PARAGRAPH.JUSTIFY if self.tip["giustificato"] else WD_ALIGN_PARAGRAPH.LEFT
-            nsize = max(self.body_pt - 2, 7)
+            nsize = self.tip["note_pt"] or max(self.body_pt - 2, 7)
             r = fp.add_run()
             _set_font(r, self.f["testo"], nsize, color=self.c["testo"])
             r.font.superscript = True
@@ -386,6 +389,9 @@ class _Builder:
                     self._pb = False
                 p = self.doc.add_paragraph(style=f"Heading {lvl}")
                 self._salto(p)
+                if lvl == 1 and level == 0:
+                    self._corsivo = runs_text(b["runs"]).strip().lower() in {
+                        str(x).strip().lower() for x in self.tip["corsivo_sezioni"] or []}
                 if nuova_sezione:
                     p.paragraph_format.page_break_before = False   # il salto lo fa gia' la sezione
                 self.runs(p, b["runs"], size=self.h_pt[lvl],
@@ -393,14 +399,17 @@ class _Builder:
                 for r in p.runs:
                     r.font.bold = True
                     r.font.name = self.f["titoli"]
-                    if lvl >= 3 and not self.tip["intestazione"]:
+                    if lvl >= 3 and not self.tip["intestazione"] and self.tip["sottotitoli_corsivo"]:
                         r.font.italic = True
             elif t == "paragraph":
                 p = self.doc.add_paragraph()
                 self._salto(p)
                 if in_quote:
                     self._quote_fmt(p)
-                self.runs(p, b["runs"], color=self.c["tenue"] if in_quote else None)
+                elif level == 0 and self.tip["rientro_prima_riga_mm"]:
+                    p.paragraph_format.first_line_indent = Mm(self.tip["rientro_prima_riga_mm"])
+                self.runs(p, b["runs"], color=self.c["tenue"] if in_quote else None,
+                          italic_all=self._corsivo and level == 0)
             elif t == "list":
                 self.lst(b, level)
             elif t == "quote":
@@ -524,6 +533,7 @@ class _Builder:
         d, c, f = dati_frontespizio(meta), self.c, self.f
         doc = self.doc
         LOGO_TOP, SX, DX = 7, 27, 23              # mm
+        ff, fb = self.tip["frontespizio_font"] or f["titoli"], self.tip["frontespizio_grassetto"]
         cur = [LOGO_TOP]
 
         def par(cap_mm, size, text="", align=WD_ALIGN_PARAGRAPH.CENTER, container=None, underline=None):
@@ -536,10 +546,10 @@ class _Builder:
             pf.line_spacing, pf.alignment, pf.keep_with_next = 1.0, align, False
             if text:
                 r = p.add_run(text)
-                _set_font(r, f["titoli"], size, bold=True, color=c["testo"])
+                _set_font(r, ff, size, bold=fb, color=c["testo"])
             if underline:
                 r = p.add_run(underline)
-                _set_font(r, f["titoli"], size, bold=True, color=c["testo"])
+                _set_font(r, ff, size, bold=fb, color=c["testo"])
                 r.font.underline = True
             cur[0] = top + 1.107 * em
             return p
