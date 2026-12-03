@@ -26,6 +26,11 @@ DEFAULT_MODEL = {
     "pdf": {"margini_mm": [32, 20, 25, 20], "dimensione": "A4", "numera_pagine": True,
             "interlinea": 1.45, "corpo_pt": 10},
     "docx": {"margini_mm": [30, 20, 25, 20], "corpo_pt": 10},
+    # regole comuni a PDF e Word; i valori predefiniti lasciano l'aspetto di sempre
+    "tipografia": {"intestazione": True,      # False: niente logo, righe e dati societari
+                   "giustificato": False,
+                   "titoli_pt": None,         # [h1, h2, h3] in punti; None = proporzioni standard
+                   "interlinea_word": 1.25},
 }
 
 

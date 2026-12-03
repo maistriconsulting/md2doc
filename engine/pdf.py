@@ -45,18 +45,37 @@ def _slug(s):
 
 def _css(prof):
     c, f, m = prof["colori"], prof["font"], prof["modello"]["pdf"]
+    tip = prof["modello"]["tipografia"]
     mt, mr, mb, ml = m["margini_mm"]
     s = prof["margine_sicurezza_mm"]
-    # il margine superiore deve contenere: distanza dal bordo + logo + riga e spazio sotto
-    mt = max(mt, s + prof["logo_altezza_mm"] + 10)
-    mb = max(mb, DISTANZA_PIEDE_MM + 15)      # il piede (2 righe) deve starci sotto la distanza
+    if tip["intestazione"]:
+        # il margine superiore deve contenere: distanza dal bordo + logo + riga e spazio sotto
+        mt = max(mt, s + prof["logo_altezza_mm"] + 10)
+        mb = max(mb, DISTANZA_PIEDE_MM + 15)      # il piede (2 righe) deve starci sotto la distanza
+        bordi = f"""
+  @top-left {{ content: element(hdr); width: 100%; vertical-align: top; }}
+  @bottom-left {{ content: element(ftr); width: 78%; vertical-align: top; padding-top: {DISTANZA_PIEDE_MM}mm; }}
+  {"@bottom-right { content: 'Pagina ' counter(page) ' di ' counter(pages); font: 8pt " + f['testo'] + ", sans-serif; color: " + c['tenue'] + "; vertical-align: top; padding-top: " + str(DISTANZA_PIEDE_MM) + "mm; }" if m['numera_pagine'] else ""}"""
+    else:
+        # impaginazione sobria: margini esatti, solo il numero di pagina in basso al centro
+        bordi = ("@bottom-center { content: counter(page); font: " + str(m['corpo_pt'] - 2) + "pt '" + f['testo']
+                 + "', serif; color: " + c['testo'] + "; }") if m['numera_pagine'] else ""
+    tp = tip["titoli_pt"]
+    titoli = ""
+    if tp:
+        titoli = (f"h1 {{ font-size: {tp[0]}pt; }} h2 {{ font-size: {tp[1]}pt; }} h3 {{ font-size: {tp[2]}pt; }}"
+                  f" .titleblock h1.doc {{ font-size: {tp[0] + 4}pt; }}")
+    sobrio = "" if tip["intestazione"] else (
+        "h1 { border-bottom: 0; padding-bottom: 0; } h3 { font-style: italic; }"
+        " h4 { text-transform: none; letter-spacing: 0; font-style: italic; }"
+        " .titleblock .kind { letter-spacing: .05em; }")
+    giust = ("p, li, blockquote, td { text-align: justify; hyphens: auto; }"
+             " td, th { hyphens: manual; }") if tip["giustificato"] else ""
     return f"""
 @page {{
   size: {m['dimensione']};
   margin: {mt}mm {mr}mm {mb}mm {ml}mm;
-  @top-left {{ content: element(hdr); width: 100%; vertical-align: top; }}
-  @bottom-left {{ content: element(ftr); width: 78%; vertical-align: top; padding-top: {DISTANZA_PIEDE_MM}mm; }}
-  {"@bottom-right { content: 'Pagina ' counter(page) ' di ' counter(pages); font: 8pt " + f['testo'] + ", sans-serif; color: " + c['tenue'] + "; vertical-align: top; padding-top: " + str(DISTANZA_PIEDE_MM) + "mm; }" if m['numera_pagine'] else ""}
+  {bordi}
 }}
 @page cover {{
   margin: 0;
@@ -123,6 +142,9 @@ img {{ max-width: 100%; }}
 .toc li {{ margin: .35em 0; }}
 .toc a {{ text-decoration: none; color: {c['testo']}; }}
 .toc li.l2 {{ margin-left: 1.2em; font-size: .95em; color: {c['tenue']}; }}
+{titoli}
+{sobrio}
+{giust}
 """
 
 
@@ -173,8 +195,10 @@ def build_pdf(md_text, prof):
     kind = html.escape(str(meta.get("doc_type") or meta.get("tipo") or ""))
     footer = html.escape(footer_text(prof))
 
-    parts = [f'<div id="hdr">{logo_tag}<div class="brand">{html.escape(brand.get("nome", ""))}</div></div>',
-             f'<div id="ftr">{footer}</div>']
+    parts = []
+    if model["tipografia"]["intestazione"]:
+        parts = [f'<div id="hdr">{logo_tag}<div class="brand">{html.escape(brand.get("nome", ""))}</div></div>',
+                 f'<div id="ftr">{footer}</div>']
 
     if model["copertina"]:
         parts.append(

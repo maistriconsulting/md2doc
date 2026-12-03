@@ -145,6 +145,9 @@ class _Builder:
         self.f = prof["font"]
         self.m = prof["modello"]["docx"]
         self.body_pt = self.m["corpo_pt"]
+        self.tip = prof["modello"]["tipografia"]
+        tp = self.tip["titoli_pt"] or (18, 14, 12)
+        self.h_pt = {1: tp[0], 2: tp[1], 3: tp[2], 4: self.body_pt}
         self.doc = Document()
         self._setup()
 
@@ -154,18 +157,22 @@ class _Builder:
         sec = d.sections[0]
         sec.page_width, sec.page_height = Mm(210), Mm(297)
         s = self.p["margine_sicurezza_mm"]
-        mt = max(mt, s + self.p["logo_altezza_mm"] + 8)
-        mb = max(mb, 25)          # spazio tra testo e piede di pagina
+        if self.tip["intestazione"]:
+            mt = max(mt, s + self.p["logo_altezza_mm"] + 8)
+            mb = max(mb, 25)          # spazio tra testo e piede di pagina
         sec.top_margin, sec.right_margin, sec.bottom_margin, sec.left_margin = Mm(mt), Mm(mr), Mm(mb), Mm(ml)
         sec.header_distance, sec.footer_distance = Mm(s), Mm(10)
         st = d.styles
         _set_font(st["Normal"], f["testo"], self.body_pt, color=c["testo"])
         st["Normal"].paragraph_format.space_after = Pt(6)
-        st["Normal"].paragraph_format.line_spacing = 1.25
-        for name, size, before, after in (("Heading 1", 18, 16, 6), ("Heading 2", 14, 14, 4),
-                                          ("Heading 3", 12, 12, 3), ("Heading 4", self.body_pt, 10, 2)):
+        st["Normal"].paragraph_format.line_spacing = self.tip["interlinea_word"]
+        if self.tip["giustificato"]:
+            st["Normal"].paragraph_format.alignment = WD_ALIGN_PARAGRAPH.JUSTIFY
+        for name, size, before, after in (("Heading 1", self.h_pt[1], 16, 6), ("Heading 2", self.h_pt[2], 14, 4),
+                                          ("Heading 3", self.h_pt[3], 12, 3), ("Heading 4", self.body_pt, 10, 2)):
             s = st[name]
             _set_font(s, f["titoli"], size, bold=True, color=c["primario"] if name != "Heading 4" else c["secondario"])
+            s.paragraph_format.alignment = WD_ALIGN_PARAGRAPH.LEFT
             s.paragraph_format.space_before = Pt(before)
             s.paragraph_format.space_after = Pt(after)
             s.paragraph_format.keep_with_next = True
@@ -176,6 +183,13 @@ class _Builder:
 
     def _header_footer(self, sec):
         c, f = self.c, self.f
+        if not self.tip["intestazione"]:
+            # impaginazione sobria: nessuna intestazione, solo il numero di pagina in basso al centro
+            if self.p["modello"]["pdf"].get("numera_pagine", True):
+                fp = sec.footer.paragraphs[0]
+                fp.alignment = WD_ALIGN_PARAGRAPH.CENTER
+                _field(fp, "PAGE", f["testo"], self.body_pt - 2, c["testo"])
+            return
         hp = sec.header.paragraphs[0]
         hp.paragraph_format.space_after = Pt(0)
         if self.p["logo_path"]:
@@ -222,11 +236,13 @@ class _Builder:
             if t == "heading":
                 lvl = min(b["level"], 4)
                 p = self.doc.add_paragraph(style=f"Heading {lvl}")
-                self.runs(p, b["runs"], size={1: 18, 2: 14, 3: 12}.get(lvl, self.body_pt),
+                self.runs(p, b["runs"], size=self.h_pt[lvl],
                           color=self.c["primario"] if lvl < 4 else self.c["secondario"])
                 for r in p.runs:
                     r.font.bold = True
                     r.font.name = self.f["titoli"]
+                    if lvl >= 3 and not self.tip["intestazione"]:
+                        r.font.italic = True
             elif t == "paragraph":
                 p = self.doc.add_paragraph()
                 if in_quote:
@@ -367,8 +383,12 @@ class _Builder:
             _set_font(r, f["testo"], 9, bold=True, color=c["secondario"])
         p = self.doc.add_paragraph()
         p.paragraph_format.space_after = Pt(4)
+        p.alignment = WD_ALIGN_PARAGRAPH.LEFT
         r = p.add_run(title)
-        _set_font(r, f["titoli"], 30 if cover else 24, bold=True, color=c["primario"])
+        tsize = 30 if cover else 24
+        if self.tip["titoli_pt"]:
+            tsize = self.h_pt[1] + 4
+        _set_font(r, f["titoli"], tsize, bold=True, color=c["primario"])
         if sub:
             p = self.doc.add_paragraph()
             r = p.add_run(sub)

@@ -58,6 +58,7 @@ Dentro `brand.yaml`:
 - `marchio`: nome, ragione sociale, indirizzo, P.IVA, C.F., REA (il footer si compone da qui, oppure scrivi `footer:` a mano)
 - `colori`, `font`, `logo`, `logo_altezza_mm`
 - `modelli`: uno o piu' modelli per marchio. Ogni modello puo' attivare la copertina, cambiare margini e dimensione del testo per PDF e Word, e perfino sovrascrivere colori e font del marchio.
+- `tipografia` (facoltativa, dentro un modello, vale per PDF e Word): `intestazione: false` toglie logo, righe e dati societari e lascia solo il numero di pagina in basso al centro, con i margini esatti indicati; `giustificato: true` giustifica il testo; `titoli_pt: [16, 14, 12]` fissa la dimensione dei titoli di primo, secondo e terzo livello; `interlinea_word` imposta l'interlinea del file Word (1.5 = "1,5 righe"). Senza questa sezione l'aspetto resta quello di sempre. Si imposta a mano nel file: la scheda dell'applicazione la conserva ma non la mostra.
 
 ## Tabelle
 
